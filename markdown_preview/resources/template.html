@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style id="base-css">
+__BASE_CSS__
+  </style>
+  <style id="xed-theme">
+__THEME_CSS__
+  </style>
+</head>
+<body>
+  <main id="content" class="markdown-body">__INITIAL_HTML__</main>
+  <script>
+    (function () {
+      const contentEl = document.getElementById("content");
+      const themeEl = document.getElementById("xed-theme");
+
+      function updateTaskClasses() {
+        const items = contentEl.querySelectorAll("li.task-list-item");
+        for (const item of items) {
+          const parent = item.parentElement;
+          if (parent && (parent.tagName === "UL" || parent.tagName === "OL")) {
+            parent.classList.add("contains-task-list");
+          }
+        }
+      }
+
+      window.__xedMdPreview = {
+        setContent: function (html) {
+          const scrollX = window.scrollX;
+          const scrollY = window.scrollY;
+          contentEl.innerHTML = html;
+          updateTaskClasses();
+          window.scrollTo(scrollX, scrollY);
+        },
+        setThemeCss: function (css) {
+          themeEl.textContent = css;
+        },
+        scrollToLine: function (targetLine) {
+          const elements = contentEl.querySelectorAll("[data-source-line]");
+          if (!elements.length) return;
+
+          let best = elements[0];
+          for (const el of elements) {
+            const line = parseInt(el.getAttribute("data-source-line"), 10);
+            if (!Number.isNaN(line) && line <= targetLine) {
+              best = el;
+            } else if (line > targetLine) {
+              break;
+            }
+          }
+
+          if (best) {
+            const rect = best.getBoundingClientRect();
+            const targetTop = Math.max(0, window.scrollY + rect.top - 16);
+            window.scrollTo({ top: targetTop, behavior: "auto" });
+          }
+        },
+        scrollToAnchor: function (anchorId) {
+          if (!anchorId) return;
+          const el = document.getElementById(anchorId);
+          if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }
+      };
+
+      updateTaskClasses();
+    })();
+  </script>
+</body>
+</html>
