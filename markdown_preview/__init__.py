@@ -20,7 +20,16 @@ from .theme import ThemeManager  # noqa: E402
 
 
 _MARKDOWN_EXTENSIONS = frozenset({".md", ".markdown", ".mdown", ".mkd", ".mkdn", ".mdwn", ".mdtxt"})
-_TOOLBAR_ICON = "view-dual-symbolic"
+_ICON_CANDIDATES = ("xsi-view-right-pane-symbolic", "xsi-view-dual-symbolic", "view-dual-symbolic")
+
+
+def _resolve_toolbar_icon() -> str:
+    theme = Gtk.IconTheme.get_default()
+    if theme is not None:
+        for name in _ICON_CANDIDATES:
+            if theme.has_icon(name):
+                return name
+    return _ICON_CANDIDATES[-1]
 
 _UI_XML = """<ui>
   <menubar name="MenuBar">
@@ -167,13 +176,14 @@ class MarkdownPreviewPlugin(GObject.Object, Xed.WindowActivatable):
         manager = self.window.get_ui_manager()
         self._action_group = Gtk.ActionGroup(name="XedMarkdownPreviewActions")
 
+        icon_name = _resolve_toolbar_icon()
         toggle = Gtk.ToggleAction(
             name="MarkdownPreviewToggle",
             label="_Markdown Preview",
-            tooltip="Toggle Markdown Preview",
+            tooltip="Toggle Markdown Preview (Ctrl+Shift+M)",
             stock_id=None,
         )
-        toggle.set_icon_name(_TOOLBAR_ICON)
+        toggle.set_icon_name(icon_name)
         toggle.set_is_important(False)
         toggle.connect("toggled", self._on_preview_toggled)
 
@@ -182,6 +192,13 @@ class MarkdownPreviewPlugin(GObject.Object, Xed.WindowActivatable):
         manager.insert_action_group(self._action_group, -1)
         self._ui_id = manager.add_ui_from_string(_UI_XML)
         manager.ensure_update()
+
+        for path in ("/ToolBar/MarkdownPreviewToolItem", "/FullscreenToolBar/MarkdownPreviewFsToolItem"):
+            tool_item = manager.get_widget(path)
+            if tool_item is not None:
+                tool_item.set_icon_name(icon_name)
+                tool_item.set_tooltip_text("Toggle Markdown Preview (Ctrl+Shift+M)")
+                tool_item.show()
 
     def _remove_ui(self) -> None:
         manager = self.window.get_ui_manager()
@@ -283,6 +300,7 @@ class MarkdownPreviewPlugin(GObject.Object, Xed.WindowActivatable):
     # ------------------------------------------------------------------
     def _on_active_tab_changed(self, _window: Xed.Window, _tab: Xed.Tab) -> None:
         self._bind_active_tab()
+        self.do_update_state()
         if self._is_preview_visible():
             self._render_now()
             self._sync_scroll_now()
