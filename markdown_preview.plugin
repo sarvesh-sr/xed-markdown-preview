@@ -1,0 +1,9 @@
+[Plugin]
+Loader=python3
+Module=markdown_preview
+IAge=3
+Name=Markdown Preview
+Description=Live Markdown preview pane with theme-matched syntax highlighting
+Icon=view-dual-symbolic
+Authors=Sarvesh
+Copyright=Copyright © 2026 Sarvesh
