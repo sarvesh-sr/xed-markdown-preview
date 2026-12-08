@@ -39,14 +39,6 @@ _UI_XML = """<ui>
       </placeholder>
     </menu>
   </menubar>
-  <toolbar name="ToolBar">
-    <separator name="MarkdownPreviewSep"/>
-    <toolitem name="MarkdownPreviewToolItem" action="MarkdownPreviewToggle"/>
-  </toolbar>
-  <toolbar name="FullscreenToolBar">
-    <separator name="MarkdownPreviewFsSep"/>
-    <toolitem name="MarkdownPreviewFsToolItem" action="MarkdownPreviewToggle"/>
-  </toolbar>
 </ui>"""
 
 
@@ -93,6 +85,13 @@ class MarkdownPreviewPlugin(GObject.Object, Xed.WindowActivatable):
         self._action_group: Optional[Gtk.ActionGroup] = None
         self._toggle_action: Optional[Gtk.ToggleAction] = None
         self._ui_id: int = 0
+
+        self._toolbar_box: Optional[Gtk.Box] = None
+        self._toolbar_sep: Optional[Gtk.Separator] = None
+        self._toolbar_group: Optional[Gtk.Box] = None
+        self._toolbar_button: Optional[Gtk.ToggleButton] = None
+        self._toolbar_btn_handler: int = 0
+        self._syncing_toggle = False
 
         self._preview_paned: Optional[Gtk.Paned] = None
         self._parent_paned: Optional[Gtk.Paned] = None
@@ -168,6 +167,8 @@ class MarkdownPreviewPlugin(GObject.Object, Xed.WindowActivatable):
         has_doc = self.window.get_active_document() is not None
         if self._action_group is not None:
             self._action_group.set_sensitive(has_doc)
+        if self._toolbar_button is not None:
+            self._toolbar_button.set_sensitive(has_doc)
 
     # ------------------------------------------------------------------
     # Toolbar & Menu UI
@@ -193,14 +194,78 @@ class MarkdownPreviewPlugin(GObject.Object, Xed.WindowActivatable):
         self._ui_id = manager.add_ui_from_string(_UI_XML)
         manager.ensure_update()
 
-        for path in ("/ToolBar/MarkdownPreviewToolItem", "/FullscreenToolBar/MarkdownPreviewFsToolItem"):
-            tool_item = manager.get_widget(path)
-            if tool_item is not None:
-                tool_item.set_icon_name(icon_name)
-                tool_item.set_tooltip_text("Toggle Markdown Preview (Ctrl+Shift+M)")
-                tool_item.show()
+        self._insert_toolbar_button(icon_name)
+
+    def _find_primary_toolbar_box(self) -> Optional[Gtk.Box]:
+        def find_toolbar(widget: Gtk.Widget) -> Optional[Gtk.Toolbar]:
+            if isinstance(widget, Gtk.Toolbar):
+                return widget
+            if isinstance(widget, Gtk.Container):
+                for child in widget.get_children():
+                    found = find_toolbar(child)
+                    if found is not None:
+                        return found
+            return None
+
+        toolbar = find_toolbar(self.window)
+        if toolbar is None:
+            return None
+        for item in toolbar.get_children():
+            if isinstance(item, Gtk.ToolItem):
+                child = item.get_child()
+                if isinstance(child, Gtk.Box):
+                    return child
+        return None
+
+    def _insert_toolbar_button(self, icon_name: str) -> None:
+        toolbar_box = self._find_primary_toolbar_box()
+        if toolbar_box is None:
+            return
+
+        sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        group = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+
+        btn = Gtk.ToggleButton()
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        ctx = btn.get_style_context()
+        ctx.add_class("flat")
+        ctx.add_class("image-button")
+        btn.set_tooltip_text("Toggle Markdown Preview (Ctrl+Shift+M)")
+        image = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
+        btn.add(image)
+
+        self._toolbar_btn_handler = btn.connect("toggled", self._on_toolbar_button_toggled)
+        group.pack_start(btn, False, False, 0)
+
+        toolbar_box.pack_start(sep, False, False, 0)
+        toolbar_box.pack_start(group, False, False, 0)
+        sep.show()
+        group.show_all()
+
+        self._toolbar_box = toolbar_box
+        self._toolbar_sep = sep
+        self._toolbar_group = group
+        self._toolbar_button = btn
+
+    def _remove_toolbar_button(self) -> None:
+        if self._toolbar_button is not None and self._toolbar_btn_handler:
+            if self._toolbar_button.handler_is_connected(self._toolbar_btn_handler):
+                self._toolbar_button.disconnect(self._toolbar_btn_handler)
+            self._toolbar_btn_handler = 0
+        if self._toolbar_box is not None:
+            if self._toolbar_sep is not None and self._toolbar_sep.get_parent() == self._toolbar_box:
+                self._toolbar_box.remove(self._toolbar_sep)
+                self._toolbar_sep.destroy()
+            if self._toolbar_group is not None and self._toolbar_group.get_parent() == self._toolbar_box:
+                self._toolbar_box.remove(self._toolbar_group)
+                self._toolbar_group.destroy()
+        self._toolbar_box = None
+        self._toolbar_sep = None
+        self._toolbar_group = None
+        self._toolbar_button = None
 
     def _remove_ui(self) -> None:
+        self._remove_toolbar_button()
         manager = self.window.get_ui_manager()
         if self._ui_id:
             manager.remove_ui(self._ui_id)
@@ -273,7 +338,23 @@ class MarkdownPreviewPlugin(GObject.Object, Xed.WindowActivatable):
     def _is_preview_visible(self) -> bool:
         return bool(self._toggle_action and self._toggle_action.get_active())
 
+    def _on_toolbar_button_toggled(self, button: Gtk.ToggleButton) -> None:
+        if self._syncing_toggle or self._toggle_action is None:
+            return
+        self._syncing_toggle = True
+        try:
+            self._toggle_action.set_active(button.get_active())
+        finally:
+            self._syncing_toggle = False
+
     def _on_preview_toggled(self, action: Gtk.ToggleAction) -> None:
+        if self._toolbar_button is not None and not self._syncing_toggle:
+            self._syncing_toggle = True
+            try:
+                self._toolbar_button.set_active(action.get_active())
+            finally:
+                self._syncing_toggle = False
+
         if self._preview_pane is None or self._preview_paned is None:
             return
 
